@@ -41,6 +41,12 @@ export interface HealthResponse {
 
 export type ChatRole = "user" | "assistant";
 
+/** Turno del historial que se envía al backend. */
+export interface ChatTurn {
+  role: ChatRole;
+  content: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: ChatRole;

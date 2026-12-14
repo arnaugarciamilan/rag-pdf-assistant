@@ -14,6 +14,10 @@ Sube uno o varios PDF (apuntes, contratos, manuales) y chatea con ellos. Las res
   - El system prompt restringe al modelo al contexto recuperado y fija una respuesta exacta para los casos sin información.
   - La salida es estructurada (JSON validado con Pydantic).
   - **Las citas se comprueban en el servidor**: el LLM solo indica qué fragmento usó y una cita literal. El backend confirma que esa cita existe tal cual en el chunk (si no, muestra el texto real del chunk). El archivo y la página salen siempre de los metadatos, nunca del modelo.
+- **Conversación natural con razonamiento**:
+  - Recuerda el hilo de la conversación y entiende referencias como «¿y el segundo?».
+  - Antes de buscar, un paso de planificación reescribe la pregunta con el contexto y detecta la charla (saludos, agradecimientos), que no necesita búsqueda.
+  - Razona sobre el contenido: compara, resume, calcula plazos o importes y explica consecuencias, distinguiendo lo que dice el documento de lo que se deduce.
 - **Filtrado por documento**: puedes elegir sobre qué PDFs preguntar.
 - **UI estilo SaaS** con modo claro y oscuro, drag & drop, Markdown, tarjetas de fuentes desplegables, skeletons y errores con opción de reintentar.
 
@@ -102,7 +106,7 @@ Abre <http://localhost:5173>, arrastra un PDF y empieza a preguntar.
 | `POST` | `/api/upload` | `multipart/form-data` con uno o varios `files`. Devuelve `{documents, errors}` |
 | `GET` | `/api/documents` | Lista los PDFs indexados |
 | `DELETE` | `/api/documents/{doc_id}` | Elimina un PDF y sus vectores |
-| `POST` | `/api/chat` | `{question, doc_ids?}` → `{answer, sources[{filename, page_number, excerpt}]}` |
+| `POST` | `/api/chat` | `{question, doc_ids?, history?}` → `{answer, sources[{filename, page_number, excerpt}]}` |
 
 Ejemplo:
 ```bash
@@ -121,6 +125,9 @@ curl -X POST http://localhost:8000/api/chat \
 | `CHAT_MODEL` | `gemini-3.5-flash-lite` | Puedes usar cualquier modelo Gemini más reciente |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `800` / `150` | Caracteres |
 | `TOP_K` | `5` | Fragmentos recuperados por pregunta |
+| `HISTORY_TURNS` | `10` | Mensajes previos que recuerda el asistente |
+| `TEMPERATURE` | `0.4` | Naturalidad del tono (los datos siguen saliendo solo de los PDFs) |
+| `THINKING_LEVEL` | `medium` | Razonamiento de Gemini 3.x. Si el modelo no lo admite, se desactiva solo |
 | `MAX_UPLOAD_MB` | `25` | Tamaño máximo por PDF |
 | `CORS_ORIGINS` | `http://localhost:5173,...` | Separados por comas |
 

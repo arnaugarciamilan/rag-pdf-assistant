@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=800, alias="CHUNK_SIZE")
     chunk_overlap: int = Field(default=150, alias="CHUNK_OVERLAP")
     top_k: int = Field(default=5, alias="TOP_K")
+
+    # Conversación y razonamiento
+    history_turns: int = Field(default=10, alias="HISTORY_TURNS")
+    temperature: float = Field(default=0.4, alias="TEMPERATURE")
+    # minimal | low | medium | high (modelos Gemini 3.x). Vacío = valor por defecto del modelo.
+    thinking_level: str = Field(default="medium", alias="THINKING_LEVEL")
     max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
 
     cors_origins: str = Field(

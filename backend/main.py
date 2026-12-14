@@ -157,7 +157,7 @@ def chat(req: ChatRequest) -> ChatResponse:
     if not question:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La pregunta está vacía.")
     doc_ids = [d for d in (req.doc_ids or []) if d] or None
-    return get_rag().answer(question, doc_ids)
+    return get_rag().answer(question, doc_ids, req.history)
 
 
 if __name__ == "__main__":

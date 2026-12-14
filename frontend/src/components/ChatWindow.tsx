@@ -28,9 +28,9 @@ interface ChatWindowProps {
 }
 
 const SUGGESTIONS = [
-  "Resume los puntos principales del documento",
-  "¿Qué plazos o fechas se mencionan?",
-  "¿Cuáles son las obligaciones de cada parte?",
+  "¿De qué trata el documento?",
+  "Resume los puntos clave en 5 líneas",
+  "¿Qué plazos o fechas se mencionan y qué implican?",
 ];
 
 function SourcesSection({ message }: { message: ChatMessage }) {
@@ -178,7 +178,7 @@ export default function ChatWindow({
     ? "Sube un PDF para empezar a preguntar…"
     : noneSelected
       ? "Selecciona al menos un documento en el panel lateral…"
-      : "Pregunta algo sobre tus documentos…";
+      : "Escribe un mensaje… (p. ej. «compara los plazos de ambos contratos»)";
 
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col">
@@ -222,8 +222,9 @@ export default function ChatWindow({
               </div>
               <h2 className="text-lg font-semibold tracking-tight">Pregunta a tus PDFs</h2>
               <p className="mt-1 max-w-sm text-sm text-zinc-500">
-                Las respuestas se basan únicamente en tus documentos e incluyen el archivo, la
-                página y el fragmento exacto que las respaldan.
+                Conversa con tus documentos como con alguien que se los ha leído: pide resúmenes,
+                comparaciones o conclusiones. Cada dato viene con su archivo, página y fragmento
+                exacto.
               </p>
               {!disabled && (
                 <div className="mt-6 flex flex-wrap justify-center gap-2">

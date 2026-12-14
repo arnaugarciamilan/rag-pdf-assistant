@@ -2,7 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import ChatWindow from "./components/ChatWindow";
 import { ApiError, deleteDocument, getHealth, listDocuments, sendChat, uploadDocuments } from "./api";
-import type { ChatMessage, DocumentInfo, HealthResponse, UploadStatus } from "./types";
+import type { ChatMessage, ChatTurn, DocumentInfo, HealthResponse, UploadStatus } from "./types";
+
+const MAX_HISTORY_TURNS = 10;
+
+/** Convierte los mensajes completados en historial para el backend. */
+function toHistory(messages: ChatMessage[]): ChatTurn[] {
+  return messages
+    .filter((m) => !m.pending && !m.error && m.content.trim().length > 0)
+    .slice(-MAX_HISTORY_TURNS)
+    .map((m) => ({ role: m.role, content: m.content }));
+}
 
 type Theme = "light" | "dark";
 
@@ -152,12 +162,12 @@ export default function App() {
   }
 
   // ---------- Chat ----------
-  async function ask(question: string, assistantId: string) {
+  async function ask(question: string, assistantId: string, history: ChatTurn[]) {
     setIsSending(true);
     const allSelected = selectedIds.size === documents.length;
     const docIds = allSelected ? undefined : Array.from(selectedIds);
     try {
-      const res = await sendChat(question, docIds);
+      const res = await sendChat(question, docIds, history);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
@@ -181,23 +191,27 @@ export default function App() {
   function handleSend(question: string) {
     if (isSending) return;
     const assistantId = newId();
+    const history = toHistory(messages);
     setMessages((prev) => [
       ...prev,
       { id: newId(), role: "user", content: question },
       { id: assistantId, role: "assistant", content: "", pending: true, question },
     ]);
-    void ask(question, assistantId);
+    void ask(question, assistantId, history);
   }
 
   function handleRetry(messageId: string) {
-    const msg = messages.find((m) => m.id === messageId);
+    const index = messages.findIndex((m) => m.id === messageId);
+    const msg = messages[index];
     if (!msg?.question || isSending) return;
+    // Historial previo a la pregunta que se reintenta (se excluye ese mismo mensaje de usuario).
+    const history = toHistory(messages.slice(0, Math.max(0, index - 1)));
     setMessages((prev) =>
       prev.map((m) =>
         m.id === messageId ? { ...m, pending: true, error: undefined, content: "" } : m,
       ),
     );
-    void ask(msg.question, messageId);
+    void ask(msg.question, messageId, history);
   }
 
   const sidebar = (

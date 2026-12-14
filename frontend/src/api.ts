@@ -1,5 +1,6 @@
 import type {
   ChatResponse,
+  ChatTurn,
   DeleteResponse,
   DocumentInfo,
   HealthResponse,
@@ -80,10 +81,18 @@ export function deleteDocument(docId: string): Promise<DeleteResponse> {
   });
 }
 
-export function sendChat(question: string, docIds?: string[]): Promise<ChatResponse> {
+export function sendChat(
+  question: string,
+  docIds?: string[],
+  history: ChatTurn[] = [],
+): Promise<ChatResponse> {
   return request<ChatResponse>("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question, doc_ids: docIds && docIds.length > 0 ? docIds : null }),
+    body: JSON.stringify({
+      question,
+      doc_ids: docIds && docIds.length > 0 ? docIds : null,
+      history,
+    }),
   });
 }
