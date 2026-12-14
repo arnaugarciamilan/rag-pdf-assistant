@@ -118,7 +118,7 @@ curl -X POST http://localhost:8000/api/chat \
 | `GEMINI_API_KEY` | — | Obligatoria |
 | `EMBEDDING_MODEL` | `gemini-embedding-001` | `text-embedding-004` se retiró en enero de 2026 |
 | `EMBEDDING_DIMENSIONS` | `768` | 768, 1536 o 3072. **Si lo cambias, borra `chroma_db/`** |
-| `CHAT_MODEL` | `gemini-2.5-flash` | Puedes usar cualquier modelo Gemini más reciente |
+| `CHAT_MODEL` | `gemini-3.5-flash-lite` | Puedes usar cualquier modelo Gemini más reciente |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `800` / `150` | Caracteres |
 | `TOP_K` | `5` | Fragmentos recuperados por pregunta |
 | `MAX_UPLOAD_MB` | `25` | Tamaño máximo por PDF |

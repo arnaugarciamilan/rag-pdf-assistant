@@ -13,7 +13,7 @@ class Settings(BaseSettings):
 
     embedding_model: str = Field(default="gemini-embedding-001", alias="EMBEDDING_MODEL")
     embedding_dimensions: int = Field(default=768, alias="EMBEDDING_DIMENSIONS")
-    chat_model: str = Field(default="gemini-2.5-flash", alias="CHAT_MODEL")
+    chat_model: str = Field(default="gemini-3.5-flash-lite", alias="CHAT_MODEL")
 
     chroma_path: str = Field(default="./chroma_db", alias="CHROMA_PATH")
     collection_name: str = Field(default="pdf_chunks", alias="COLLECTION_NAME")
