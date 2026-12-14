@@ -1,0 +1,37 @@
+"""Configuración de la aplicación cargada desde variables de entorno / .env."""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+
+    embedding_model: str = Field(default="gemini-embedding-001", alias="EMBEDDING_MODEL")
+    embedding_dimensions: int = Field(default=768, alias="EMBEDDING_DIMENSIONS")
+    chat_model: str = Field(default="gemini-2.5-flash", alias="CHAT_MODEL")
+
+    chroma_path: str = Field(default="./chroma_db", alias="CHROMA_PATH")
+    collection_name: str = Field(default="pdf_chunks", alias="COLLECTION_NAME")
+
+    chunk_size: int = Field(default=800, alias="CHUNK_SIZE")
+    chunk_overlap: int = Field(default=150, alias="CHUNK_OVERLAP")
+    top_k: int = Field(default=5, alias="TOP_K")
+    max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
+
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://127.0.0.1:5173", alias="CORS_ORIGINS"
+    )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

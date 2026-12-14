@@ -1,0 +1,89 @@
+import type {
+  ChatResponse,
+  DeleteResponse,
+  DocumentInfo,
+  HealthResponse,
+  UploadResponse,
+} from "./types";
+
+const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ??
+  "http://localhost:8000";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+/** Extrae un mensaje legible de las respuestas de error de FastAPI. */
+function extractDetail(body: unknown, fallback: string): string {
+  if (body && typeof body === "object" && "detail" in body) {
+    const detail = (body as { detail: unknown }).detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      return detail
+        .map((d) => (d && typeof d === "object" && "msg" in d ? String(d.msg) : JSON.stringify(d)))
+        .join("; ");
+    }
+  }
+  return fallback;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, init);
+  } catch {
+    throw new ApiError(
+      `No se puede conectar con el backend (${API_URL}). ¿Está uvicorn en marcha?`,
+      0,
+    );
+  }
+
+  const text = await res.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+
+  if (!res.ok) {
+    throw new ApiError(extractDetail(body, `Error ${res.status}: ${res.statusText}`), res.status);
+  }
+  return body as T;
+}
+
+export function getHealth(): Promise<HealthResponse> {
+  return request<HealthResponse>("/api/health");
+}
+
+export function listDocuments(): Promise<DocumentInfo[]> {
+  return request<DocumentInfo[]>("/api/documents");
+}
+
+export function uploadDocuments(files: File[]): Promise<UploadResponse> {
+  const form = new FormData();
+  files.forEach((f) => form.append("files", f, f.name));
+  return request<UploadResponse>("/api/upload", { method: "POST", body: form });
+}
+
+export function deleteDocument(docId: string): Promise<DeleteResponse> {
+  return request<DeleteResponse>(`/api/documents/${encodeURIComponent(docId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function sendChat(question: string, docIds?: string[]): Promise<ChatResponse> {
+  return request<ChatResponse>("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, doc_ids: docIds && docIds.length > 0 ? docIds : null }),
+  });
+}
