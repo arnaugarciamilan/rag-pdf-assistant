@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { Check, ChevronDown, Copy, FileText } from "lucide-react";
-import type { Source } from "../types";
+import { Check, ChevronDown, Copy, FileSearch, FileText } from "lucide-react";
+import type { OpenSourceHandler, Source } from "../types";
 
 interface SourceCardProps {
   source: Source;
   index: number;
+  onOpen: OpenSourceHandler;
 }
 
-export default function SourceCard({ source, index }: SourceCardProps) {
+export default function SourceCard({ source, index, onOpen }: SourceCardProps) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -41,7 +42,10 @@ export default function SourceCard({ source, index }: SourceCardProps) {
           {index}
         </span>
         <FileText className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-        <span className="truncate font-medium text-zinc-700 dark:text-zinc-200" title={source.filename}>
+        <span
+          className="truncate font-medium text-zinc-700 dark:text-zinc-200"
+          title={source.filename}
+        >
           {source.filename}
         </span>
         <span className="shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
@@ -59,7 +63,7 @@ export default function SourceCard({ source, index }: SourceCardProps) {
           <blockquote className="border-l-2 border-indigo-400 pl-3 text-[13px] leading-relaxed text-zinc-600 italic dark:text-zinc-300">
             “{source.excerpt}”
           </blockquote>
-          <div className="mt-2 flex justify-end">
+          <div className="mt-2 flex justify-end gap-1">
             <button
               type="button"
               onClick={copyExcerpt}
@@ -67,6 +71,13 @@ export default function SourceCard({ source, index }: SourceCardProps) {
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
               {copied ? "Copiado" : "Copiar cita"}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpen(source)}
+              className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-indigo-500"
+            >
+              <FileSearch className="h-3 w-3" /> Ver en el PDF
             </button>
           </div>
         </div>

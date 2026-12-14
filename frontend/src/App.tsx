@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, Trash2 } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import ChatWindow from "./components/ChatWindow";
+import StudyView from "./components/StudyView";
+import TopBar, { type View } from "./components/TopBar";
 import { ApiError, deleteDocument, getHealth, listDocuments, sendChat, uploadDocuments } from "./api";
-import type { ChatMessage, ChatTurn, DocumentInfo, HealthResponse, UploadStatus } from "./types";
+import type {
+  ChatMessage,
+  ChatTurn,
+  DocumentInfo,
+  HealthResponse,
+  Source,
+  UploadStatus,
+} from "./types";
+
+// El visor (pdf.js) pesa bastante: se carga solo cuando se abre por primera vez.
+const PdfViewer = lazy(() => import("./components/PdfViewer"));
 
 const MAX_HISTORY_TURNS = 10;
 
@@ -43,6 +56,8 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [view, setView] = useState<View>("chat");
+  const [viewerSource, setViewerSource] = useState<Source | null>(null);
   const statusTimer = useRef<number | undefined>(undefined);
 
   // ---------- Tema ----------
@@ -234,6 +249,15 @@ export default function App() {
     />
   );
 
+  const subtitle =
+    documents.length === 0
+      ? "Sin documentos indexados"
+      : `${selectedIds.size} de ${documents.length} documento${documents.length === 1 ? "" : "s"} seleccionado${selectedIds.size === 1 ? "" : "s"}`;
+
+  const viewerDoc = viewerSource
+    ? documents.find((d) => d.doc_id === viewerSource.doc_id)
+    : undefined;
+
   return (
     <div className="flex h-full overflow-hidden">
       {/* Sidebar escritorio */}
@@ -252,16 +276,63 @@ export default function App() {
         </div>
       )}
 
-      <ChatWindow
-        messages={messages}
-        isSending={isSending}
-        totalDocs={documents.length}
-        selectedCount={selectedIds.size}
-        onSend={handleSend}
-        onRetry={handleRetry}
-        onClear={() => setMessages([])}
-        onOpenSidebar={() => setSidebarOpen(true)}
-      />
+      <main className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          view={view}
+          onViewChange={setView}
+          subtitle={subtitle}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          actions={
+            view === "chat" && messages.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setMessages([])}
+                disabled={isSending}
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Limpiar chat
+              </button>
+            ) : null
+          }
+        />
+
+        {/* Ambas vistas siguen montadas para conservar su estado al cambiar de pestaña. */}
+        <div className={`min-h-0 flex-1 ${view === "chat" ? "flex" : "hidden"}`}>
+          <ChatWindow
+            messages={messages}
+            isSending={isSending}
+            totalDocs={documents.length}
+            selectedCount={selectedIds.size}
+            onSend={handleSend}
+            onRetry={handleRetry}
+            onOpenSource={setViewerSource}
+          />
+        </div>
+        <div className={`min-h-0 flex-1 ${view === "study" ? "block" : "hidden"}`}>
+          <StudyView
+            totalDocs={documents.length}
+            selectedIds={selectedIds}
+            onOpenSource={setViewerSource}
+          />
+        </div>
+      </main>
+
+      {viewerSource && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
+              <Loader2 className="h-6 w-6 animate-spin text-white" />
+            </div>
+          }
+        >
+          <PdfViewer
+            key={`${viewerSource.doc_id}-${viewerSource.page_number}-${viewerSource.excerpt}`}
+            source={viewerSource}
+            available={viewerDoc?.has_file ?? false}
+            onClose={() => setViewerSource(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

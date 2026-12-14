@@ -7,7 +7,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True
+    )
 
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
 
@@ -17,6 +19,7 @@ class Settings(BaseSettings):
 
     chroma_path: str = Field(default="./chroma_db", alias="CHROMA_PATH")
     collection_name: str = Field(default="pdf_chunks", alias="COLLECTION_NAME")
+    storage_path: str = Field(default="./storage/pdfs", alias="STORAGE_PATH")
 
     chunk_size: int = Field(default=800, alias="CHUNK_SIZE")
     chunk_overlap: int = Field(default=150, alias="CHUNK_OVERLAP")
@@ -27,6 +30,10 @@ class Settings(BaseSettings):
     temperature: float = Field(default=0.4, alias="TEMPERATURE")
     # minimal | low | medium | high (modelos Gemini 3.x). Vacío = valor por defecto del modelo.
     thinking_level: str = Field(default="medium", alias="THINKING_LEVEL")
+
+    # Modo estudio: texto máximo enviado al modelo y fragmentos usados si se indica un tema
+    study_max_chars: int = Field(default=120_000, alias="STUDY_MAX_CHARS")
+    study_topic_chunks: int = Field(default=20, alias="STUDY_TOPIC_CHUNKS")
     max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
 
     cors_origins: str = Field(

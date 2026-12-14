@@ -1,0 +1,29 @@
+# Levanta DocChat completo:  docker compose up --build
+# Requisito: backend/.env con GEMINI_API_KEY (copia backend/.env.example).
+services:
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      CHROMA_PATH: /data/chroma_db
+      STORAGE_PATH: /data/pdfs
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    ports:
+      - "8000:8000"
+    volumes:
+      - docchat-data:/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  docchat-data:

@@ -6,14 +6,12 @@ import {
   ArrowUp,
   BookOpen,
   ChevronDown,
-  Menu,
   MessageSquareText,
   RotateCcw,
   Sparkles,
-  Trash2,
   User,
 } from "lucide-react";
-import type { ChatMessage } from "../types";
+import type { ChatMessage, OpenSourceHandler } from "../types";
 import SourceCard from "./SourceCard";
 
 interface ChatWindowProps {
@@ -23,8 +21,7 @@ interface ChatWindowProps {
   selectedCount: number;
   onSend: (question: string) => void;
   onRetry: (messageId: string) => void;
-  onClear: () => void;
-  onOpenSidebar: () => void;
+  onOpenSource: OpenSourceHandler;
 }
 
 const SUGGESTIONS = [
@@ -33,7 +30,13 @@ const SUGGESTIONS = [
   "¿Qué plazos o fechas se mencionan y qué implican?",
 ];
 
-function SourcesSection({ message }: { message: ChatMessage }) {
+function SourcesSection({
+  message,
+  onOpenSource,
+}: {
+  message: ChatMessage;
+  onOpenSource: OpenSourceHandler;
+}) {
   const [open, setOpen] = useState(true);
   const sources = message.sources ?? [];
   if (sources.length === 0) return null;
@@ -52,7 +55,12 @@ function SourcesSection({ message }: { message: ChatMessage }) {
       {open && (
         <div className="grid gap-1.5">
           {sources.map((s, i) => (
-            <SourceCard key={`${s.filename}-${s.page_number}-${i}`} source={s} index={i + 1} />
+            <SourceCard
+              key={`${s.doc_id}-${s.page_number}-${i}`}
+              source={s}
+              index={i + 1}
+              onOpen={onOpenSource}
+            />
           ))}
         </div>
       )}
@@ -81,7 +89,15 @@ function AssistantSkeleton() {
   );
 }
 
-function MessageRow({ message, onRetry }: { message: ChatMessage; onRetry: (id: string) => void }) {
+function MessageRow({
+  message,
+  onRetry,
+  onOpenSource,
+}: {
+  message: ChatMessage;
+  onRetry: (id: string) => void;
+  onOpenSource: OpenSourceHandler;
+}) {
   const isUser = message.role === "user";
 
   return (
@@ -122,7 +138,7 @@ function MessageRow({ message, onRetry }: { message: ChatMessage; onRetry: (id: 
             <div className="prose prose-sm prose-zinc max-w-none dark:prose-invert prose-p:leading-relaxed prose-pre:bg-zinc-900 prose-a:text-indigo-600">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
             </div>
-            <SourcesSection message={message} />
+            <SourcesSection message={message} onOpenSource={onOpenSource} />
           </>
         )}
       </div>
@@ -137,8 +153,7 @@ export default function ChatWindow({
   selectedCount,
   onSend,
   onRetry,
-  onClear,
-  onOpenSidebar,
+  onOpenSource,
 }: ChatWindowProps) {
   const [input, setInput] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -182,36 +197,6 @@ export default function ChatWindow({
 
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col">
-      {/* Barra superior */}
-      <header className="flex h-14 items-center gap-3 border-b border-zinc-200 px-4 dark:border-zinc-800">
-        <button
-          type="button"
-          onClick={onOpenSidebar}
-          className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 md:hidden dark:hover:bg-zinc-800"
-          aria-label="Abrir panel de documentos"
-        >
-          <Menu className="h-5 w-5" />
-        </button>
-        <div className="min-w-0">
-          <h1 className="text-sm font-semibold">Chat con tus documentos</h1>
-          <p className="truncate text-xs text-zinc-500">
-            {noDocs
-              ? "Sin documentos indexados"
-              : `Buscando en ${selectedCount} de ${totalDocs} documento${totalDocs === 1 ? "" : "s"}`}
-          </p>
-        </div>
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={onClear}
-            disabled={isSending}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-50 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> Limpiar
-          </button>
-        )}
-      </header>
-
       {/* Mensajes */}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-4 py-8">
@@ -244,7 +229,7 @@ export default function ChatWindow({
           ) : (
             <div className="space-y-8">
               {messages.map((m) => (
-                <MessageRow key={m.id} message={m} onRetry={onRetry} />
+                <MessageRow key={m.id} message={m} onRetry={onRetry} onOpenSource={onOpenSource} />
               ))}
             </div>
           )}

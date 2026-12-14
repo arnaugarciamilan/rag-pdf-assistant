@@ -7,4 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  build: {
+    // pdf.js (visor) ronda los 650 kB, pero se carga bajo demanda en su propio chunk.
+    chunkSizeWarningLimit: 700,
+  },
 });

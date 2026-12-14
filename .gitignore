@@ -8,6 +8,12 @@ venv/
 # Datos locales
 backend/chroma_db/
 chroma_db/
+backend/storage/
+storage/
+
+# Caches de herramientas
+.pytest_cache/
+.ruff_cache/
 
 # Node
 node_modules/

@@ -4,6 +4,9 @@ import type {
   DeleteResponse,
   DocumentInfo,
   HealthResponse,
+  StudyKind,
+  StudyRequest,
+  StudyResults,
   UploadResponse,
 } from "./types";
 
@@ -94,5 +97,21 @@ export function sendChat(
       doc_ids: docIds && docIds.length > 0 ? docIds : null,
       history,
     }),
+  });
+}
+
+/** URL del PDF original (para el visor y la descarga). */
+export function documentFileUrl(docId: string): string {
+  return `${API_URL}/api/documents/${encodeURIComponent(docId)}/file`;
+}
+
+export function generateStudy<K extends StudyKind>(
+  kind: K,
+  req: StudyRequest,
+): Promise<StudyResults[K]> {
+  return request<StudyResults[K]>(`/api/study/${kind}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
   });
 }

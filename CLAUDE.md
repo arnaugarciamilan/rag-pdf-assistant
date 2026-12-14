@@ -1,47 +1,60 @@
 # CLAUDE.md — DocChat (rag-pdf-assistant)
 
-Contexto para Claude Code. Proyecto de portfolio: asistente RAG para chatear con PDFs y devolver citas exactas (archivo, página y fragmento literal).
+Contexto para Claude Code. Proyecto de portfolio: asistente RAG para chatear y **estudiar** con PDFs, devolviendo citas exactas (archivo, página y fragmento literal) que se abren en un visor de PDF.
 
 ## Idioma
-- Responde y comenta en **español**. La UI y los mensajes de error de la API están en español.
+- Responde y comenta en **español**. La UI, los mensajes de error de la API y los prompts están en español.
 
 ## Stack
-- **Backend** (`backend/`): Python 3.11+, FastAPI, Pydantic v2, pydantic-settings, PyMuPDF (`import pymupdf`), ChromaDB persistente (`./chroma_db`, espacio coseno), SDK `google-genai`.
-- **Frontend** (`frontend/`): React 19, Vite 8, TypeScript estricto (`noUncheckedIndexedAccess`), Tailwind CSS v4 (plugin `@tailwindcss/vite`, sin `tailwind.config.js`; tema oscuro con `@custom-variant dark` y la clase `.dark` en `<html>`), `@tailwindcss/typography`, `react-markdown` + `remark-gfm`, `lucide-react`.
+- **Backend** (`backend/`): Python 3.11+, FastAPI, Pydantic v2, pydantic-settings, PyMuPDF (`import pymupdf`), ChromaDB persistente (espacio coseno), SDK `google-genai`. Calidad: ruff (lint + formato) y pytest.
+- **Frontend** (`frontend/`): React 19, Vite 8, TypeScript estricto (`noUncheckedIndexedAccess`), Tailwind CSS v4 (sin `tailwind.config.js`; tema oscuro con `@custom-variant dark` y la clase `.dark` en `<html>`), `@tailwindcss/typography`, `react-markdown`, `lucide-react`, `react-pdf` 11 (pdf.js). Calidad: ESLint 10 (flat config) + `tsc -b`.
 
-## Arranque local (Windows / PowerShell)
+## Comandos
 ```powershell
 # Backend
-cd backend; .\.venv\Scripts\Activate.ps1; uvicorn main:app --reload --port 8000
+cd backend; .\.venv\Scripts\Activate.ps1
+uvicorn main:app --reload --port 8000
+ruff check . ; ruff format . ; pytest
 # Frontend
-cd frontend; npm run dev        # http://localhost:5173
+cd frontend
+npm run dev ; npm run lint ; npm run build
+# Todo junto
+docker compose up --build        # front :8080, API :8000
 ```
-- Para comprobar el frontend: `npm run build` (ejecuta `tsc -b` + `vite build`). Tiene que pasar sin errores.
+- Antes de dar algo por terminado: `ruff check`, `ruff format --check`, `pytest`, `npm run lint` y `npm run build` sin errores (es lo mismo que ejecuta CI en `.github/workflows/ci.yml`).
 - El backend se configura con `backend/.env`, que no se sube al repo (plantilla en `.env.example`).
 
-## Arquitectura
-- `config.py`: `Settings` cargado desde `.env` (modelos, chunking, top_k, CORS…).
-- `schemas.py`: contratos de la API (`ChatTurn`, `ChatRequest.history`), `SearchPlan` y `LLMAnswer`/`LLMCitation` (esquema de salida estructurada de Gemini). `NOT_FOUND_MESSAGE` es la respuesta fija cuando no hay información.
-- `rag_service.py`: `RAGService` se encarga de la extracción por página, `chunk_text` (800/150, sin cortar palabras y sin mezclar páginas), los embeddings en lotes de 100 con reintentos ante 429/5xx, la consulta a Chroma con filtro `doc_id` y la generación.
-- `main.py`: rutas `/api/health`, `/api/upload`, `/api/documents`, `DELETE /api/documents/{doc_id}`, `/api/chat`. Son funciones `def` síncronas a propósito (las librerías son bloqueantes y se ejecutan en el threadpool). Los errores de dominio (`RAGError`) se traducen a HTTP en un único exception handler.
-- Frontend: `App.tsx` concentra el estado, `api.ts` hace el fetch tipado con `ApiError`, y los componentes son `Sidebar`, `ChatWindow` y `SourceCard`.
+## Arquitectura del backend
+- `main.py`: `create_app(settings, llm)` (factoría; los tests inyectan un LLM falso). Los servicios viven en `app.state` y se inyectan con `Depends` (`RagDep`, `StudyDep`, `SettingsDep`). Las rutas son `def` síncronas a propósito (librerías bloqueantes → threadpool). Un único handler traduce `RAGError` a HTTP usando `exc.status_code`.
+- `errors.py`: errores de dominio con su código HTTP (`DocumentProcessingError` 422, `DocumentNotFoundError` 404, `EmptyContextError` 400, `LLMServiceError` 502…).
+- `llm_client.py`: `LLMClient` (Protocol) y `GeminiClient`. Embeddings en lotes de 100, `generate(contents, system, schema, what, temperature=, thinking=)` con salida JSON validada, reintentos ante 429/5xx y `thinking_level` que se desactiva solo (y se recuerda) si el modelo lo rechaza.
+- `rag_service.py`: ingesta (página a página, `chunk_text`), Chroma, `retrieve`, `collect_chunks` (material del modo estudio: el documento completo en orden, o los fragmentos más relevantes si hay `topic`, y muestreo uniforme si supera `STUDY_MAX_CHARS`), y el chat (`_plan` → `retrieve` → `generate` → `_postprocess`).
+- `study_service.py`: flashcards, test, resumen y glosario. Deduplica, valida (el test exige 4 opciones distintas e índice válido) y **baraja las opciones** en el servidor.
+- `prompts.py`: todos los prompts de sistema. `text_utils.py`: utilidades puras. `storage.py`: PDF originales en `STORAGE_PATH/{doc_id}.pdf` (valida `doc_id` contra path traversal).
+- `tests/`: `conftest.py` define `FakeLLM` (las respuestas se configuran por nombre de esquema, por ejemplo `fake_llm.responses["LLMQuiz"] = {...}`, y pueden ser un callable o una excepción) y embeddings deterministas por hashing. No usan red ni API key.
+
+## Arquitectura del frontend
+- `App.tsx`: estado global (documentos, selección, mensajes, vista, `viewerSource`). Las vistas Chat y Estudio **siguen montadas** (se ocultan con CSS) para no perder su estado.
+- `components/`: `Sidebar`, `TopBar` (pestañas), `ChatWindow`, `SourceCard`/`SourceChip` (abren el visor), `StudyView` y `study/*`, y `PdfViewer` (cargado con `React.lazy`; configura el worker de pdf.js en el mismo módulo).
+- `lib/highlight.ts`: resalta la cita en la capa de texto de pdf.js (coincidencias completas, dentro de una línea y en los bordes). `lib/exportStudy.ts`: exporta a Markdown y a TSV para Anki.
+- `api.ts`: fetch tipado con `ApiError`. `types.ts`: todos los tipos compartidos.
 
 ## Decisiones clave (no revertir sin motivo)
-- **Embeddings: `gemini-embedding-001` a 768 dimensiones.** `text-embedding-004` se retiró el 14 de enero de 2026. Si cambian las dimensiones o el modelo de embeddings, hay que borrar `chroma_db/`.
-- **Modelo de chat: `gemini-3.5-flash-lite`** (configurable con `CHAT_MODEL`).
-- **Las citas se verifican en el servidor.** El LLM solo devuelve `chunk_ref` y una cita literal. `find_verbatim` comprueba que la cita está en el chunk; si no está, se usa el texto real del chunk. `filename` y `page_number` salen siempre de los metadatos de Chroma, nunca del LLM. Hay que mantener esta garantía.
-- Los marcadores `[n]` se eliminan de `answer`, porque las fuentes se muestran aparte.
-- **Conversación**: el frontend envía `history` (los últimos 10 mensajes completados). En `answer()`, si hay historial, `_plan()` (salida `SearchPlan`) reescribe la pregunta como consulta autónoma y decide si hace falta buscar (`needs_documents=false` en la charla). El prompt final incluye los documentos disponibles, el historial, los fragmentos y el mensaje.
-- **Tono y razonamiento**: `SYSTEM_PROMPT` permite conversar y razonar (comparar, calcular, deducir), pero todos los datos concretos deben salir de los fragmentos, y distingue lo que «dice el documento» de lo que «se deduce». `TEMPERATURE=0.4`. `THINKING_LEVEL` se envía como `ThinkingConfig(thinking_level=…)`; si el modelo lo rechaza, `_generate` lo desactiva y lo recuerda (`_thinking_supported`).
+- **Embeddings: `gemini-embedding-001` a 768 dimensiones.** `text-embedding-004` se retiró el 14 de enero de 2026. Si cambian las dimensiones o el modelo, hay que borrar `chroma_db/`.
+- **Modelo: `gemini-3.5-flash-lite`** (`CHAT_MODEL`), tanto para el chat como para el estudio.
+- **Las citas se verifican en el servidor** (`RetrievedChunk.to_source`). El LLM solo devuelve `chunk_ref` y una cita literal; si la cita no está tal cual en el chunk, se usa el texto real del chunk. `doc_id`, `filename` y `page_number` salen siempre de los metadatos. Esto aplica al chat y al modo estudio, y hay que mantenerlo.
+- Los marcadores `[n]` se eliminan de los textos (`strip_ref_markers`).
+- **Chat**: si hay historial, `_plan()` (`SearchPlan`) reescribe la consulta y detecta la charla. El prompt permite razonar, pero los datos concretos deben salir de los fragmentos, distinguiendo «dice» de «se deduce».
 
 ## Pendiente: despliegue gratuito
-Plan acordado: frontend en **Vercel** (`*.vercel.app`) y backend en **Render free** (`*.onrender.com`). Antes de desplegar hay que hacer esto:
-1. **Aislar a cada visitante**: un id de sesión por navegador (cabecera, por ejemplo `X-Session-Id`, generado en el frontend). Se guarda como metadato `session_id` y se filtra en `list`, `delete` y `query`. Ahora mismo todos comparten la misma colección.
-2. **Proteger la cuota de Gemini**: límites por sesión (número de PDFs, páginas y preguntas por minuto).
-3. **Archivos de despliegue**: `render.yaml` (fijar la versión de Python, `uvicorn main:app --host 0.0.0.0 --port $PORT`), `CORS_ORIGINS` con la URL de Vercel, y `VITE_API_URL` en Vercel.
-4. Mostrar un aviso en la UI: el plan gratuito de Render se apaga tras 15 minutos sin tráfico (tarda unos 60 s en volver a arrancar) y su disco es efímero, así que los PDFs indexados se pierden al reiniciar.
+Plan: frontend en **Vercel** y backend en **Render free**. Antes de desplegar hay que hacer esto:
+1. **Aislar a cada visitante**: cabecera `X-Session-Id` generada en el frontend y guardada como metadato `session_id`, filtrando en listar, borrar, consultar, estudiar y descargar el archivo.
+2. **Límites por sesión** (PDFs, páginas, peticiones por minuto) para proteger la cuota de Gemini.
+3. `render.yaml` (el `Dockerfile` del backend ya admite `$PORT`), `CORS_ORIGINS` con la URL de Vercel y `VITE_API_URL` en Vercel.
+4. Aviso en la UI: Render free se apaga tras 15 minutos sin tráfico (unos 60 s para volver a arrancar) y su disco es efímero.
 
 ## Convenciones
-- Python: tipado completo y `try/except` con errores de dominio, sin `except Exception` sueltos que oculten fallos.
-- TypeScript: sin `any`. Los tipos compartidos van en `src/types.ts`.
-- No subas nunca `.env`, `chroma_db/` ni `node_modules/`.
+- Python: tipado completo; errores de dominio (`errors.py`) en lugar de `HTTPException` dentro de los servicios; sin `except Exception` que oculte fallos. Línea máxima de 100 caracteres (ruff).
+- Cada funcionalidad nueva del backend lleva sus tests con `FakeLLM`.
+- TypeScript: sin `any`; `import type` para los tipos; los tipos compartidos van en `src/types.ts`.
+- No subas nunca `.env`, `chroma_db/`, `storage/` ni `node_modules/`.

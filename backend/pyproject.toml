@@ -1,0 +1,36 @@
+[project]
+name = "docchat-backend"
+version = "2.0.0"
+description = "API de DocChat: chat RAG con citas exactas y modo estudio sobre PDFs"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+  "E", "W",   # pycodestyle
+  "F",        # pyflakes
+  "I",        # isort
+  "B",        # bugbear
+  "UP",       # pyupgrade
+  "SIM",      # simplify
+  "RUF",      # reglas propias de ruff
+]
+ignore = [
+  "RUF001", "RUF002", "RUF003",  # caracteres ambiguos: el proyecto está en español
+  "B008",                        # File(...) en firmas de FastAPI
+]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+  "config", "errors", "llm_client", "main", "prompts", "rag_service",
+  "schemas", "storage", "study_service", "text_utils", "tests",
+]

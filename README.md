@@ -1,147 +1,192 @@
-# DocChat · Asistente RAG sobre PDFs con citas exactas
+# DocChat · Chatea y estudia con tus PDFs
 
-Sube uno o varios PDF (apuntes, contratos, manuales) y chatea con ellos. Las respuestas se basan **únicamente** en tus documentos e incluyen **citas verificables**: archivo, número de página y fragmento literal.
+[![CI](https://github.com/arnaugarciamilan/rag-pdf-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/arnaugarciamilan/rag-pdf-assistant/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React_19-20232A?logo=react)
+![ChromaDB](https://img.shields.io/badge/ChromaDB-FF6B6B)
+![Gemini](https://img.shields.io/badge/Gemini-4285F4?logo=google&logoColor=white)
 
-![stack](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white) ![stack](https://img.shields.io/badge/React-20232A?logo=react) ![stack](https://img.shields.io/badge/ChromaDB-FF6B6B) ![stack](https://img.shields.io/badge/Gemini-4285F4?logo=google&logoColor=white)
+Asistente con RAG para conversar con tus apuntes, contratos o manuales y **estudiarlos**. Cada dato viene con su **cita verificable**: archivo, página y fragmento literal, que puedes abrir en el visor de PDF integrado con el texto resaltado.
 
-![DocChat en modo claro](docs/screenshot-light.png)
+![Chat con fuentes citadas](docs/screenshot-chat.png)
 
-## Características
+| Visor con la cita resaltada | Modo estudio: test |
+|---|---|
+| ![Visor de PDF](docs/screenshot-viewer.png) | ![Test](docs/screenshot-study.png) |
 
-- **Ingesta multi-PDF**: extracción página a página con PyMuPDF y chunking de unos 800 caracteres con 150 de solapamiento, sin cortar palabras y sin mezclar páginas, para que la cita siempre apunte a la página correcta.
-- **Búsqueda semántica** con ChromaDB persistente (`./chroma_db`) y embeddings `gemini-embedding-001`, usando tareas asimétricas (`RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`).
-- **Control de alucinaciones**:
-  - El system prompt restringe al modelo al contexto recuperado y fija una respuesta exacta para los casos sin información.
-  - La salida es estructurada (JSON validado con Pydantic).
-  - **Las citas se comprueban en el servidor**: el LLM solo indica qué fragmento usó y una cita literal. El backend confirma que esa cita existe tal cual en el chunk (si no, muestra el texto real del chunk). El archivo y la página salen siempre de los metadatos, nunca del modelo.
-- **Conversación natural con razonamiento**:
-  - Recuerda el hilo de la conversación y entiende referencias como «¿y el segundo?».
-  - Antes de buscar, un paso de planificación reescribe la pregunta con el contexto y detecta la charla (saludos, agradecimientos), que no necesita búsqueda.
-  - Razona sobre el contenido: compara, resume, calcula plazos o importes y explica consecuencias, distinguiendo lo que dice el documento de lo que se deduce.
-- **Filtrado por documento**: puedes elegir sobre qué PDFs preguntar.
-- **UI estilo SaaS** con modo claro y oscuro, drag & drop, Markdown, tarjetas de fuentes desplegables, skeletons y errores con opción de reintentar.
+## Funcionalidades
+
+### 💬 Chat con razonamiento
+- Conversación natural con memoria del hilo («¿y el segundo punto?»).
+- Un paso de **planificación** reescribe las preguntas de seguimiento como consultas autónomas y detecta la charla (saludos, agradecimientos), que no necesita búsqueda.
+- Razona sobre el contenido (compara, resume, calcula plazos o importes) y distingue lo que **dice** el documento de lo que **se deduce**.
+- Filtro por documentos y respuestas en Markdown.
+
+### 🎓 Modo estudio
+| Herramienta | Qué hace |
+|---|---|
+| **Flashcards** | Tarjetas con volteo 3D, «lo sabía / no lo sabía», repaso de las falladas, atajos de teclado y exportación a **Anki** |
+| **Test** | Preguntas de opción múltiple con corrección al instante, explicación, nota final y revisión de fallos |
+| **Resumen** | Resumen general, esquema navegable, secciones con ideas clave y conceptos destacados |
+| **Glosario** | Términos con su definición según el documento y buscador sin acentos |
+
+Puedes elegir cantidad, dificultad y un **tema concreto** (por ejemplo, «Tema 3»), y exportar cualquier resultado a Markdown.
+
+### 📄 Visor de PDF con la cita
+Al pulsar una fuente se abre el PDF en la página citada, con el fragmento **resaltado** (pdf.js). Tiene navegación, zoom y descarga, y se carga bajo demanda.
+
+## Cómo se evitan las alucinaciones
+
+1. **Recuperación semántica**: el texto se divide en chunks de unos 800 caracteres con 150 de solapamiento, sin cortar palabras ni mezclar páginas. Los embeddings `gemini-embedding-001` se guardan en ChromaDB con sus metadatos.
+2. **Contexto acotado**: el modelo solo ve fragmentos numerados `[1]…[n]` y un prompt que le prohíbe aportar datos externos.
+3. **Salida estructurada** (JSON validado con Pydantic). El modelo solo indica *qué fragmento* usa y una cita literal.
+4. **Verificación en el servidor**: la cita debe aparecer **tal cual** en el fragmento; si no aparece, se muestra el texto real del fragmento. El archivo y la página salen siempre de los metadatos, **nunca** del modelo. El modo estudio aplica la misma garantía a cada tarjeta, pregunta y término.
 
 ## Arquitectura
 
 ```
-┌──────────────┐  multipart   ┌────────────────────────────────────────────┐
-│  React/Vite  │ ───────────▶ │ POST /api/upload                           │
-│  (5173)      │              │  PyMuPDF → chunks → Gemini embeddings      │
-│              │              │  → ChromaDB {doc_id, filename, page, idx}  │
-│              │  JSON        │                                            │
-│              │ ───────────▶ │ POST /api/chat                             │
-│              │              │  embed(pregunta) → top-k=5 (filtro doc_ids)│
-│              │ ◀─────────── │  → Gemini (JSON schema) → verificación     │
-│              │ answer+sources│    de citas literales → respuesta          │
-└──────────────┘              └────────────────────────────────────────────┘
+┌──────────────────────┐        ┌──────────────────────────────────────────────┐
+│ React + Vite + TS    │  HTTP  │ FastAPI                                      │
+│  ├─ Chat             │ ─────▶ │  main.py          rutas + inyección de deps. │
+│  ├─ Estudio          │        │  rag_service.py   ingesta, búsqueda, chat    │
+│  └─ Visor (pdf.js)   │ ◀───── │  study_service.py flashcards/test/resumen/…  │
+└──────────────────────┘        │  llm_client.py    Gemini: reintentos, JSON   │
+                                │  text_utils.py    chunking, verificación     │
+                                │  storage.py       PDF originales             │
+                                └──────────┬───────────────────┬───────────────┘
+                                           │                   │
+                                    ChromaDB (vectores)    Gemini API
 ```
 
 ```
 rag-pdf-assistant/
 ├── backend/
-│   ├── main.py            # Rutas FastAPI, CORS, mapeo de errores a HTTP
-│   ├── rag_service.py     # Extracción, chunking, embeddings, ChromaDB, LLM
-│   ├── schemas.py         # Modelos Pydantic v2 (API + salida del LLM)
-│   ├── config.py          # Ajustes vía .env
-│   ├── requirements.txt
+│   ├── main.py · rag_service.py · study_service.py · llm_client.py
+│   ├── schemas.py · prompts.py · text_utils.py · storage.py · errors.py · config.py
+│   ├── tests/                 # pytest con un doble de Gemini (sin gastar cuota)
+│   ├── pyproject.toml         # configuración de ruff y pytest
+│   ├── requirements.txt · requirements-dev.txt · Dockerfile
 │   └── .env.example
-└── frontend/
-    └── src/
-        ├── App.tsx, api.ts, types.ts
-        └── components/  Sidebar.tsx · ChatWindow.tsx · SourceCard.tsx
+├── frontend/
+│   ├── src/
+│   │   ├── components/        # Sidebar, TopBar, ChatWindow, StudyView, PdfViewer…
+│   │   │   └── study/         # FlashcardDeck, QuizRunner, SummaryView, GlossaryView
+│   │   ├── lib/               # resaltado de citas, exportación
+│   │   └── api.ts · types.ts · App.tsx
+│   ├── eslint.config.js · Dockerfile · nginx.conf
+├── docker-compose.yml
+└── .github/workflows/ci.yml   # ruff + pytest, eslint + build, imágenes Docker
 ```
 
-## Requisitos
+## Puesta en marcha
 
-- Python **3.11+**
-- Node.js **20.19+** (o 22+) y npm
-- Una API key gratuita de Gemini: <https://aistudio.google.com/apikey>
+Necesitas una API key gratuita de Gemini: <https://aistudio.google.com/apikey>
 
-## Puesta en marcha en local
+### Opción A: Docker (lo más rápido)
 
-### 1. Backend
+```bash
+cp backend/.env.example backend/.env    # y pon tu GEMINI_API_KEY
+docker compose up --build
+```
 
-**Windows (PowerShell)**
+El frontend queda en <http://localhost:8080> y la API en <http://localhost:8000/docs>. Los datos persisten en el volumen `docchat-data`.
+
+### Opción B: en local
+
+Requisitos: Python **3.11+** y Node.js **20.19+**.
+
+**Backend (Windows PowerShell)**
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env
-# Edita .env y pon tu GEMINI_API_KEY
+pip install -r requirements-dev.txt
+copy .env.example .env          # edita .env y pon tu GEMINI_API_KEY
 uvicorn main:app --reload --port 8000
 ```
 
-**macOS / Linux**
+**Backend (macOS / Linux)**
 ```bash
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
-# Edita .env y pon tu GEMINI_API_KEY
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # edita .env y pon tu GEMINI_API_KEY
 uvicorn main:app --reload --port 8000
 ```
 
-Comprueba que responde en <http://localhost:8000/api/health>. La documentación interactiva está en <http://localhost:8000/docs>.
-
-> Si PowerShell bloquea `Activate.ps1`, ejecuta una vez `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-
-### 2. Frontend (en otra terminal)
-
+**Frontend** (en otra terminal)
 ```bash
 cd frontend
 npm install
-cp .env.example .env      # en Windows: copy .env.example .env
-npm run dev
+cp .env.example .env            # en Windows: copy .env.example .env
+npm run dev                     # http://localhost:5173
 ```
 
-Abre <http://localhost:5173>, arrastra un PDF y empieza a preguntar.
+## Calidad
+
+```bash
+# Backend
+cd backend
+ruff check . && ruff format --check .
+pytest                          # 40 tests: chunking, citas, API, chat, modo estudio
+
+# Frontend
+cd frontend
+npm run lint
+npm run build                   # typecheck estricto + build
+```
+
+Los tests usan un **doble de Gemini** determinista (`tests/conftest.py`), así que no necesitan API key ni red. GitHub Actions ejecuta todo esto en cada push y construye las imágenes Docker.
 
 ## API
 
+Documentación interactiva en `/docs` (Swagger).
+
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/api/health` | Estado, modelos activos y nº de chunks indexados |
-| `POST` | `/api/upload` | `multipart/form-data` con uno o varios `files`. Devuelve `{documents, errors}` |
-| `GET` | `/api/documents` | Lista los PDFs indexados |
-| `DELETE` | `/api/documents/{doc_id}` | Elimina un PDF y sus vectores |
-| `POST` | `/api/chat` | `{question, doc_ids?, history?}` → `{answer, sources[{filename, page_number, excerpt}]}` |
+| `GET` | `/api/health` | Estado, modelos y nº de chunks |
+| `POST` | `/api/upload` | `multipart/form-data` con uno o varios `files` |
+| `GET` | `/api/documents` | PDFs indexados (`has_file` indica si hay visor) |
+| `GET` | `/api/documents/{id}/file` | PDF original |
+| `DELETE` | `/api/documents/{id}` | Elimina vectores y archivo |
+| `POST` | `/api/chat` | `{question, doc_ids?, history?}` → `{answer, sources[]}` |
+| `POST` | `/api/study/flashcards` | `{doc_ids?, topic?, count, difficulty}` → `{cards[]}` |
+| `POST` | `/api/study/quiz` | … → `{questions[]}` (opciones barajadas en el servidor) |
+| `POST` | `/api/study/summary` | … → `{title, overview, sections[], key_concepts[]}` |
+| `POST` | `/api/study/glossary` | … → `{terms[]}` (ordenado y sin duplicados) |
 
-Ejemplo:
-```bash
-curl -X POST http://localhost:8000/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"question": "¿Cuál es el plazo de preaviso?"}'
-```
+Cada fuente (`source`) tiene `{doc_id, filename, page_number, excerpt}`.
 
 ## Configuración (`backend/.env`)
 
 | Variable | Por defecto | Notas |
 |---|---|---|
 | `GEMINI_API_KEY` | — | Obligatoria |
-| `EMBEDDING_MODEL` | `gemini-embedding-001` | `text-embedding-004` se retiró en enero de 2026 |
-| `EMBEDDING_DIMENSIONS` | `768` | 768, 1536 o 3072. **Si lo cambias, borra `chroma_db/`** |
-| `CHAT_MODEL` | `gemini-3.5-flash-lite` | Puedes usar cualquier modelo Gemini más reciente |
+| `CHAT_MODEL` | `gemini-3.5-flash-lite` | Modelo de chat y de estudio |
+| `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `gemini-embedding-001` / `768` | Si los cambias, borra `chroma_db/` |
+| `TEMPERATURE` | `0.4` | Naturalidad del tono en el chat |
+| `THINKING_LEVEL` | `medium` | Razonamiento de Gemini 3.x; se desactiva solo si el modelo no lo admite |
+| `HISTORY_TURNS` | `10` | Mensajes previos que recuerda |
+| `TOP_K` | `5` | Fragmentos por pregunta |
+| `STUDY_MAX_CHARS` | `120000` | Texto máximo para el modo estudio (si se supera, se toma una muestra repartida por todo el documento) |
+| `STUDY_TOPIC_CHUNKS` | `20` | Fragmentos usados cuando indicas un tema |
+| `CHROMA_PATH` / `STORAGE_PATH` | `./chroma_db` / `./storage/pdfs` | Índice vectorial y PDF originales |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `800` / `150` | Caracteres |
-| `TOP_K` | `5` | Fragmentos recuperados por pregunta |
-| `HISTORY_TURNS` | `10` | Mensajes previos que recuerda el asistente |
-| `TEMPERATURE` | `0.4` | Naturalidad del tono (los datos siguen saliendo solo de los PDFs) |
-| `THINKING_LEVEL` | `medium` | Razonamiento de Gemini 3.x. Si el modelo no lo admite, se desactiva solo |
 | `MAX_UPLOAD_MB` | `25` | Tamaño máximo por PDF |
-| `CORS_ORIGINS` | `http://localhost:5173,...` | Separados por comas |
+| `CORS_ORIGINS` | `http://localhost:5173,…` | Separados por comas |
 
 ## Problemas frecuentes
 
-- **`404 ... model not found`**: el modelo configurado se ha retirado. Cambia `CHAT_MODEL` o `EMBEDDING_MODEL` en `.env` por uno vigente (consulta la página de *deprecations* de la API de Gemini).
-- **`429` / cuota agotada**: la capa gratuita limita las peticiones por minuto. El backend reintenta automáticamente con *backoff*. Con PDFs grandes, súbelos de uno en uno.
-- **"No se encontró texto extraíble"**: el PDF es una imagen escaneada. Pásale OCR antes (por ejemplo con `ocrmypdf`).
-- **Error de CORS**: comprueba que la URL del frontend está en `CORS_ORIGINS` y que `VITE_API_URL` apunta al backend.
+- **`404 … model not found`**: el modelo se ha retirado. Cambia `CHAT_MODEL` o `EMBEDDING_MODEL` por uno vigente.
+- **`429` / cuota agotada**: la capa gratuita limita las peticiones por minuto. El backend reintenta con *backoff*. El modo estudio con documentos largos consume más.
+- **«El PDF original no está disponible»** en el visor: el documento se subió antes de la versión 2.0. Vuelve a subirlo.
+- **«No se encontró texto extraíble»**: el PDF es una imagen escaneada. Pásale OCR antes (por ejemplo con `ocrmypdf`).
+- **Error de CORS**: añade la URL del frontend a `CORS_ORIGINS`.
 
-## Ideas de mejora
+## Próximos pasos
 
-- Streaming de la respuesta (SSE)
-- Visor de PDF que resalte el fragmento citado
-- Re-ranking de los fragmentos recuperados y búsqueda híbrida (BM25 + vectores)
-- Historial de conversación con memoria multi-turno
-- Docker Compose para desplegar backend y frontend juntos
+- Despliegue público (Vercel + Render) con aislamiento por sesión y límites de uso.
+- Respuestas en streaming (SSE).
+- Historial de conversaciones persistente.
+- Repetición espaciada real (SM-2) para las flashcards.
