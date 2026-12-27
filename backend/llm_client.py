@@ -46,6 +46,7 @@ class GeminiClient:
         self.settings = settings
         self._client: genai.Client | None = None
         self._thinking_supported = True
+        self._temperature_supported = True
 
     @property
     def client(self) -> genai.Client:
@@ -120,7 +121,8 @@ class GeminiClient:
         def call(with_thinking: bool) -> types.GenerateContentResponse:
             config = types.GenerateContentConfig(
                 system_instruction=system,
-                temperature=temp,
+                # Los modelos Gemini 3.x más recientes ignoran o rechazan `temperature`.
+                temperature=temp if self._temperature_supported else None,
                 response_mime_type="application/json",
                 response_schema=schema,
                 thinking_config=(
@@ -131,14 +133,24 @@ class GeminiClient:
                 model=self.settings.chat_model, contents=contents, config=config
             )
 
-        try:
-            response = self._with_retry(lambda: call(use_thinking), what)
-        except LLMServiceError as exc:
-            if not use_thinking or "thinking" not in str(exc).lower():
-                raise
-            logger.warning("El modelo no admite thinking_level=%s; se desactiva.", level)
-            self._thinking_supported = False
-            response = self._with_retry(lambda: call(False), what)
+        response: types.GenerateContentResponse | None = None
+        for _ in range(3):  # como mucho: original, sin temperatura, sin razonamiento
+            try:
+                response = self._with_retry(lambda t=use_thinking: call(t), what)
+                break
+            except LLMServiceError as exc:
+                message = str(exc).lower()
+                if "temperature" in message and self._temperature_supported:
+                    logger.warning("El modelo no admite `temperature`; se deja de enviar.")
+                    self._temperature_supported = False
+                elif use_thinking and "thinking" in message:
+                    logger.warning("El modelo no admite thinking_level=%s; se desactiva.", level)
+                    self._thinking_supported = False
+                    use_thinking = False
+                else:
+                    raise
+        if response is None:
+            raise LLMServiceError(f"No se pudo completar {what}")
 
         parsed = response.parsed
         if isinstance(parsed, schema):

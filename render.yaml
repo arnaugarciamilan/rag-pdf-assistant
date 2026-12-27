@@ -30,6 +30,6 @@ services:
       - key: STUDY_MAX_CHARS
         value: "60000"
       - key: CHAT_MODEL
-        value: gemini-3.5-flash-lite
+        value: gemini-3.8-flash
       - key: THINKING_LEVEL
         value: low

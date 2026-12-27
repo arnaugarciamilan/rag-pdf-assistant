@@ -7,6 +7,8 @@
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-FF6B6B)
 ![Gemini](https://img.shields.io/badge/Gemini-4285F4?logo=google&logoColor=white)
 
+**🚀 Demo en vivo: [docchat-fbbn.onrender.com](https://docchat-fbbn.onrender.com)**. Es el plan gratuito de Render: si lleva un rato sin visitas, la primera carga tarda alrededor de un minuto.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/arnaugarciamilan/rag-pdf-assistant)
 
 Asistente con RAG para conversar con tus apuntes, contratos o manuales y **estudiarlos**. Cada dato viene con su **cita verificable**: archivo, página y fragmento literal, que puedes abrir en el visor de PDF integrado con el texto resaltado.
@@ -181,7 +183,7 @@ Cada fuente (`source`) tiene `{doc_id, filename, page_number, excerpt}`.
 | Variable | Por defecto | Notas |
 |---|---|---|
 | `GEMINI_API_KEY` | — | Obligatoria |
-| `CHAT_MODEL` | `gemini-3.5-flash-lite` | Modelo de chat y de estudio |
+| `CHAT_MODEL` | `gemini-3.8-flash` | Modelo de chat y de estudio |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `gemini-embedding-001` / `768` | Si los cambias, borra `chroma_db/` |
 | `TEMPERATURE` | `0.4` | Naturalidad del tono en el chat |
 | `THINKING_LEVEL` | `medium` | Razonamiento de Gemini 3.x; se desactiva solo si el modelo no lo admite |

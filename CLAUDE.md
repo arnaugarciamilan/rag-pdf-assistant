@@ -1,6 +1,6 @@
 # CLAUDE.md — DocChat (rag-pdf-assistant)
 
-Contexto para Claude Code. Proyecto de portfolio: asistente RAG para chatear y **estudiar** con PDFs, devolviendo citas exactas (archivo, página y fragmento literal) que se abren en un visor de PDF.
+Contexto para Claude Code. Demo en producción: https://docchat-fbbn.onrender.com (Render, desde `render.yaml`). Proyecto de portfolio: asistente RAG para chatear y **estudiar** con PDFs, devolviendo citas exactas (archivo, página y fragmento literal) que se abren en un visor de PDF.
 
 ## Idioma
 - Responde y comenta en **español**. La UI, los mensajes de error de la API y los prompts están en español.
@@ -28,7 +28,7 @@ docker build -t docchat . && docker run -p 8000:8000 --env-file backend/.env doc
 ## Arquitectura del backend
 - `main.py`: `create_app(settings, llm)` (factoría; los tests inyectan un LLM falso). Los servicios viven en `app.state` y se inyectan con `Depends` (`RagDep`, `StudyDep`, `SettingsDep`). Las rutas son `def` síncronas a propósito (librerías bloqueantes → threadpool). Un único handler traduce `RAGError` a HTTP usando `exc.status_code`.
 - `errors.py`: errores de dominio con su código HTTP (`DocumentProcessingError` 422, `DocumentNotFoundError` 404, `EmptyContextError` 400, `LLMServiceError` 502…).
-- `llm_client.py`: `LLMClient` (Protocol) y `GeminiClient`. Embeddings en lotes de 100, `generate(contents, system, schema, what, temperature=, thinking=)` con salida JSON validada, reintentos ante 429/5xx y `thinking_level` que se desactiva solo (y se recuerda) si el modelo lo rechaza.
+- `llm_client.py`: `LLMClient` (Protocol) y `GeminiClient`. Embeddings en lotes de 100, `generate(contents, system, schema, what, temperature=, thinking=)` con salida JSON validada, reintentos ante 429/5xx, y `temperature` y `thinking_level` se dejan de enviar solos (y se recuerda) si el modelo los rechaza (Gemini 3.x más recientes ignoran o rechazan `temperature`).
 - `rag_service.py`: ingesta (página a página, `chunk_text`), Chroma, `retrieve`, `collect_chunks` (material del modo estudio: el documento completo en orden, o los fragmentos más relevantes si hay `topic`, y muestreo uniforme si supera `STUDY_MAX_CHARS`), y el chat (`_plan` → `retrieve` → `generate` → `_postprocess`).
 - `study_service.py`: flashcards, test, resumen y glosario. Deduplica, valida (el test exige 4 opciones distintas e índice válido) y **baraja las opciones** en el servidor.
 - `prompts.py`: todos los prompts de sistema. `text_utils.py`: utilidades puras. `storage.py`: PDF originales en `STORAGE_PATH/{doc_id}.pdf` (valida `doc_id` contra path traversal).
@@ -42,7 +42,7 @@ docker build -t docchat . && docker run -p 8000:8000 --env-file backend/.env doc
 
 ## Decisiones clave (no revertir sin motivo)
 - **Embeddings: `gemini-embedding-001` a 768 dimensiones.** `text-embedding-004` se retiró el 14 de enero de 2026. Si cambian las dimensiones o el modelo, hay que borrar `chroma_db/`.
-- **Modelo: `gemini-3.5-flash-lite`** (`CHAT_MODEL`), tanto para el chat como para el estudio.
+- **Modelo: `gemini-3.8-flash`** (`CHAT_MODEL`), tanto para el chat como para el estudio.
 - **Las citas se verifican en el servidor** (`RetrievedChunk.to_source`). El LLM solo devuelve `chunk_ref` y una cita literal; si la cita no está tal cual en el chunk, se usa el texto real del chunk. `doc_id`, `filename` y `page_number` salen siempre de los metadatos. Esto aplica al chat y al modo estudio, y hay que mantenerlo.
 - Los marcadores `[n]` se eliminan de los textos (`strip_ref_markers`).
 - **Chat**: si hay historial, `_plan()` (`SearchPlan`) reescribe la consulta y detecta la charla. El prompt permite razonar, pero los datos concretos deben salir de los fragmentos, distinguiendo «dice» de «se deduce».
