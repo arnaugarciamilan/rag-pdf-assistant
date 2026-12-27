@@ -210,8 +210,17 @@ class LLMGlossary(BaseModel):
 # =============================================================================
 # Utilidades
 # =============================================================================
+class DemoLimits(BaseModel):
+    max_docs: int
+    max_pages: int
+    max_upload_mb: int
+    requests_per_minute: int
+
+
 class HealthResponse(BaseModel):
     status: str
     chat_model: str
     embedding_model: str
     indexed_chunks: int
+    demo_mode: bool = False
+    limits: DemoLimits | None = None

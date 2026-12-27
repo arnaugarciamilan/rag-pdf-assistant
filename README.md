@@ -7,6 +7,8 @@
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-FF6B6B)
 ![Gemini](https://img.shields.io/badge/Gemini-4285F4?logo=google&logoColor=white)
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/arnaugarciamilan/rag-pdf-assistant)
+
 Asistente con RAG para conversar con tus apuntes, contratos o manuales y **estudiarlos**. Cada dato viene con su **cita verificable**: archivo, página y fragmento literal, que puedes abrir en el visor de PDF integrado con el texto resaltado.
 
 ![Chat con fuentes citadas](docs/screenshot-chat.png)
@@ -75,6 +77,8 @@ rag-pdf-assistant/
 │   │   ├── lib/               # resaltado de citas, exportación
 │   │   └── api.ts · types.ts · App.tsx
 │   ├── eslint.config.js · Dockerfile · nginx.conf
+├── Dockerfile                 # imagen única de producción (frontend + API)
+├── render.yaml                # Blueprint de Render
 ├── docker-compose.yml
 └── .github/workflows/ci.yml   # ruff + pytest, eslint + build, imágenes Docker
 ```
@@ -123,13 +127,27 @@ cp .env.example .env            # en Windows: copy .env.example .env
 npm run dev                     # http://localhost:5173
 ```
 
+### Opción C: desplegar en Render (gratis)
+
+El repo incluye un **Blueprint** (`render.yaml`) que despliega todo como **un único servicio web gratuito**. Un `Dockerfile` en la raíz compila el frontend y FastAPI lo sirve junto a la API, en la misma URL y sin CORS.
+
+1. Pulsa el botón **Deploy to Render** de arriba (o en Render: *New → Blueprint* y elige este repo).
+2. Inicia sesión en Render con GitHub y pega tu `GEMINI_API_KEY` cuando te la pida.
+3. Pulsa **Deploy Blueprint**. El primer build tarda unos minutos; la app queda en `https://docchat-XXXX.onrender.com`.
+
+El Blueprint activa el **modo demo pública**:
+- Cada navegador tiene un identificador anónimo (`X-Session-Id`) y **solo ve sus propios PDFs**: no puede listarlos, abrirlos, borrarlos ni consultarlos otro visitante.
+- Hay límites para proteger tu cuota de Gemini: 3 PDFs por visitante, 40 páginas y 10 MB por PDF, 6 peticiones por minuto y un tope diario global. Todo se ajusta en `render.yaml`.
+
+Ten en cuenta las limitaciones del plan gratuito de Render: el servicio se apaga tras 15 minutos sin visitas y tarda alrededor de un minuto en volver a arrancar; el disco es efímero, así que los PDFs subidos se borran en cada reinicio o redespliegue.
+
 ## Calidad
 
 ```bash
 # Backend
 cd backend
 ruff check . && ruff format --check .
-pytest                          # 40 tests: chunking, citas, API, chat, modo estudio
+pytest                          # 49 tests: chunking, citas, API, chat, estudio, modo demo
 
 # Frontend
 cd frontend
@@ -175,6 +193,10 @@ Cada fuente (`source`) tiene `{doc_id, filename, page_number, excerpt}`.
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `800` / `150` | Caracteres |
 | `MAX_UPLOAD_MB` | `25` | Tamaño máximo por PDF |
 | `CORS_ORIGINS` | `http://localhost:5173,…` | Separados por comas |
+| `DEMO_MODE` | `false` | Aísla a cada visitante por `X-Session-Id` y activa los límites |
+| `MAX_DOCS_PER_SESSION` / `MAX_PAGES_PER_DOC` | `3` / `0` | Límites de la demo (`0` = sin límite) |
+| `RATE_LIMIT_PER_MINUTE` / `DAILY_REQUEST_CAP` | `0` / `0` | Peticiones al modelo por visitante y minuto / tope diario global |
+| `STATIC_DIR` | — | Carpeta con el frontend compilado para servirlo desde FastAPI (la usa el `Dockerfile` raíz) |
 
 ## Problemas frecuentes
 
@@ -186,7 +208,6 @@ Cada fuente (`source`) tiene `{doc_id, filename, page_number, excerpt}`.
 
 ## Próximos pasos
 
-- Despliegue público (Vercel + Render) con aislamiento por sesión y límites de uso.
 - Respuestas en streaming (SSE).
 - Historial de conversaciones persistente.
 - Repetición espaciada real (SM-2) para las flashcards.

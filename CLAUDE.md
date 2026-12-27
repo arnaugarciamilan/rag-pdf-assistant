@@ -20,6 +20,7 @@ cd frontend
 npm run dev ; npm run lint ; npm run build
 # Todo junto
 docker compose up --build        # front :8080, API :8000
+docker build -t docchat . && docker run -p 8000:8000 --env-file backend/.env docchat   # imagen única
 ```
 - Antes de dar algo por terminado: `ruff check`, `ruff format --check`, `pytest`, `npm run lint` y `npm run build` sin errores (es lo mismo que ejecuta CI en `.github/workflows/ci.yml`).
 - El backend se configura con `backend/.env`, que no se sube al repo (plantilla en `.env.example`).
@@ -46,12 +47,12 @@ docker compose up --build        # front :8080, API :8000
 - Los marcadores `[n]` se eliminan de los textos (`strip_ref_markers`).
 - **Chat**: si hay historial, `_plan()` (`SearchPlan`) reescribe la consulta y detecta la charla. El prompt permite razonar, pero los datos concretos deben salir de los fragmentos, distinguiendo «dice» de «se deduce».
 
-## Pendiente: despliegue gratuito
-Plan: frontend en **Vercel** y backend en **Render free**. Antes de desplegar hay que hacer esto:
-1. **Aislar a cada visitante**: cabecera `X-Session-Id` generada en el frontend y guardada como metadato `session_id`, filtrando en listar, borrar, consultar, estudiar y descargar el archivo.
-2. **Límites por sesión** (PDFs, páginas, peticiones por minuto) para proteger la cuota de Gemini.
-3. `render.yaml` (el `Dockerfile` del backend ya admite `$PORT`), `CORS_ORIGINS` con la URL de Vercel y `VITE_API_URL` en Vercel.
-4. Aviso en la UI: Render free se apaga tras 15 minutos sin tráfico (unos 60 s para volver a arrancar) y su disco es efímero.
+## Despliegue (Render)
+- `render.yaml` (Blueprint) crea **un único servicio web gratuito** con el `Dockerfile` raíz: compila el frontend con `VITE_API_URL=""` (peticiones relativas) y FastAPI lo sirve con `STATIC_DIR` (`mount_frontend`: `/assets` y fallback SPA; las rutas `/api/*` nunca devuelven el index).
+- **Modo demo** (`DEMO_MODE=true`, lo activa el Blueprint): `get_session` exige `X-Session-Id` (o `?sid=` solo para el PDF del visor), se guarda como metadato `session_id` y `build_where()` filtra por sesión en listar, borrar, `owns`, `retrieve` y `collect_chunks`. Fuera del modo demo, `session` es `None` y nada se filtra.
+- **Límites**: `MAX_DOCS_PER_SESSION`, `MAX_PAGES_PER_DOC`, `MAX_UPLOAD_MB` y `RateLimiter` (`limits.py`: ventana de 60 s por sesión + `DAILY_REQUEST_CAP` global, en memoria) en chat y estudio. Errores: `UsageLimitError` (403) y `RateLimitError` (429).
+- Render free: el servicio se apaga tras 15 minutos sin tráfico y el disco es efímero (los PDFs se pierden al reiniciar). `GEMINI_API_KEY` se configura en el panel de Render (`sync: false`).
+- El frontend genera el identificador anónimo en `lib/session.ts` y `api.ts` lo envía en cada petición. La barra lateral muestra el aviso de demo según `/api/health` (`demo_mode`, `limits`).
 
 ## Convenciones
 - Python: tipado completo; errores de dominio (`errors.py`) en lugar de `HTTPException` dentro de los servicios; sin `except Exception` que oculte fallos. Línea máxima de 100 caracteres (ruff).

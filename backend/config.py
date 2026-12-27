@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     study_topic_chunks: int = Field(default=20, alias="STUDY_TOPIC_CHUNKS")
     max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
 
+    # Demo pública: aísla a cada visitante (cabecera X-Session-Id) y aplica límites de uso.
+    demo_mode: bool = Field(default=False, alias="DEMO_MODE")
+    max_docs_per_session: int = Field(default=3, alias="MAX_DOCS_PER_SESSION")
+    max_pages_per_doc: int = Field(default=0, alias="MAX_PAGES_PER_DOC")  # 0 = sin límite
+    rate_limit_per_minute: int = Field(default=0, alias="RATE_LIMIT_PER_MINUTE")  # 0 = sin límite
+    daily_request_cap: int = Field(default=0, alias="DAILY_REQUEST_CAP")  # 0 = sin límite
+
+    # Carpeta con el frontend compilado (dist/). Si existe, FastAPI lo sirve en "/".
+    static_dir: str = Field(default="", alias="STATIC_DIR")
+
     cors_origins: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173", alias="CORS_ORIGINS"
     )

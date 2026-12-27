@@ -9,6 +9,7 @@ import type {
   StudyResults,
   UploadResponse,
 } from "./types";
+import { getSessionId } from "./lib/session";
 
 const API_URL: string = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ??
   "http://localhost:8000";
@@ -39,11 +40,15 @@ function extractDetail(body: unknown, fallback: string): string {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const headers = new Headers(init?.headers);
+  headers.set("X-Session-Id", getSessionId());
   try {
-    res = await fetch(`${API_URL}${path}`, init);
+    res = await fetch(`${API_URL}${path}`, { ...init, headers });
   } catch {
     throw new ApiError(
-      `No se puede conectar con el backend (${API_URL}). ¿Está uvicorn en marcha?`,
+      API_URL
+        ? `No se puede conectar con el backend (${API_URL}). ¿Está uvicorn en marcha?`
+        : "No se puede conectar con el servidor. Si acaba de arrancar, espera unos segundos y reintenta.",
       0,
     );
   }
@@ -102,7 +107,9 @@ export function sendChat(
 
 /** URL del PDF original (para el visor y la descarga). */
 export function documentFileUrl(docId: string): string {
-  return `${API_URL}/api/documents/${encodeURIComponent(docId)}/file`;
+  // El visor y la descarga no pueden enviar cabeceras: la sesión va en la URL.
+  const sid = encodeURIComponent(getSessionId());
+  return `${API_URL}/api/documents/${encodeURIComponent(docId)}/file?sid=${sid}`;
 }
 
 export function generateStudy<K extends StudyKind>(

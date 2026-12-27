@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import {
   AlertCircle,
+  Info,
   CheckCircle2,
   FileText,
   Loader2,
@@ -184,6 +185,17 @@ export default function Sidebar({
           </div>
         )}
       </div>
+
+      {health?.demo_mode && health.limits && (
+        <div className="mx-4 mb-3 flex gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-800 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-200">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <p>
+            <strong className="font-semibold">Demo pública.</strong> Tus PDFs solo los ves tú y se
+            borran cuando el servidor se reinicia. Hasta {health.limits.max_docs} PDFs de{" "}
+            {health.limits.max_pages || "∞"} páginas y {health.limits.max_upload_mb} MB.
+          </p>
+        </div>
+      )}
 
       {/* Lista de documentos */}
       <div className="flex items-center justify-between px-4 pb-2">

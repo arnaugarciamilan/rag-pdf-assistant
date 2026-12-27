@@ -12,7 +12,13 @@ import chromadb
 import pymupdf
 
 from config import Settings
-from errors import DocumentNotFoundError, DocumentProcessingError, EmptyContextError, RAGError
+from errors import (
+    DocumentNotFoundError,
+    DocumentProcessingError,
+    EmptyContextError,
+    RAGError,
+    UsageLimitError,
+)
 from llm_client import LLMClient
 from prompts import PLANNER_PROMPT, SYSTEM_PROMPT
 from schemas import (
@@ -60,10 +66,20 @@ def build_context(chunks: list[RetrievedChunk]) -> str:
     )
 
 
-def _doc_filter(doc_ids: list[str] | None) -> dict[str, Any] | None:
-    if not doc_ids:
+def build_where(
+    doc_ids: list[str] | None = None, session: str | None = None
+) -> dict[str, Any] | None:
+    """Filtro de Chroma por documentos y, en modo demo, por sesión del visitante."""
+    clauses: list[dict[str, Any]] = []
+    if doc_ids:
+        clauses.append(
+            {"doc_id": doc_ids[0]} if len(doc_ids) == 1 else {"doc_id": {"$in": doc_ids}}
+        )
+    if session:
+        clauses.append({"session_id": session})
+    if not clauses:
         return None
-    return {"doc_id": doc_ids[0]} if len(doc_ids) == 1 else {"doc_id": {"$in": doc_ids}}
+    return clauses[0] if len(clauses) == 1 else {"$and": clauses}
 
 
 class RAGService:
@@ -91,10 +107,17 @@ class RAGService:
         except Exception as exc:  # PyMuPDF lanza tipos variados ante PDFs corruptos
             raise DocumentProcessingError(f"No se pudo leer el PDF: {exc}") from exc
 
-    def ingest_pdf(self, filename: str, pdf_bytes: bytes) -> DocumentInfo:
+    def ingest_pdf(
+        self, filename: str, pdf_bytes: bytes, session: str | None = None
+    ) -> DocumentInfo:
         pages = self.extract_pages(pdf_bytes)
         if not pages:
             raise DocumentProcessingError("El PDF no tiene páginas.")
+        max_pages = self.settings.max_pages_per_doc
+        if max_pages and len(pages) > max_pages:
+            raise UsageLimitError(
+                f"El PDF tiene {len(pages)} páginas y el máximo en esta demo es {max_pages}."
+            )
 
         doc_id = uuid.uuid4().hex
         uploaded_at = datetime.now(UTC)
@@ -117,6 +140,7 @@ class RAGService:
                         "chunk_index": chunk_index,
                         "num_pages": len(pages),
                         "uploaded_at": uploaded_at.isoformat(),
+                        **({"session_id": session} if session else {}),
                     }
                 )
                 chunk_index += 1
@@ -151,8 +175,11 @@ class RAGService:
         )
 
     # ------------------------------------------------------------------ gestión
-    def list_documents(self) -> list[DocumentInfo]:
-        data = self.collection.get(include=["metadatas"])
+    def list_documents(self, session: str | None = None) -> list[DocumentInfo]:
+        data = self.collection.get(
+            where=build_where(session=session),  # type: ignore[arg-type]
+            include=["metadatas"],
+        )
         docs: dict[str, DocumentInfo] = {}
         for meta in data.get("metadatas") or []:
             if not meta:
@@ -171,12 +198,22 @@ class RAGService:
                 )
         return sorted(docs.values(), key=lambda d: d.uploaded_at, reverse=True)
 
-    def delete_document(self, doc_id: str) -> int:
-        existing = self.collection.get(where={"doc_id": doc_id}, include=[])
+    def owns(self, doc_id: str, session: str | None = None) -> bool:
+        """True si el documento existe (y, en modo demo, pertenece a la sesión)."""
+        found = self.collection.get(
+            where=build_where([doc_id], session),  # type: ignore[arg-type]
+            include=[],
+            limit=1,
+        )
+        return bool(found.get("ids"))
+
+    def delete_document(self, doc_id: str, session: str | None = None) -> int:
+        where = build_where([doc_id], session)
+        existing = self.collection.get(where=where, include=[])  # type: ignore[arg-type]
         count = len(existing.get("ids") or [])
         if count == 0:
             raise DocumentNotFoundError(f"No existe ningún documento con id '{doc_id}'.")
-        self.collection.delete(where={"doc_id": doc_id})
+        self.collection.delete(where=where)  # type: ignore[arg-type]
         self.storage.delete(doc_id)
         logger.info("Eliminado doc %s (%d chunks)", doc_id, count)
         return count
@@ -186,16 +223,20 @@ class RAGService:
 
     # ------------------------------------------------------------------ recuperación
     def retrieve(
-        self, query: str, doc_ids: list[str] | None, n_results: int | None = None
+        self,
+        query: str,
+        doc_ids: list[str] | None,
+        n_results: int | None = None,
+        session: str | None = None,
     ) -> list[RetrievedChunk]:
         total = self.collection.count()
-        if total == 0:
+        if total == 0 or (session and not self.list_documents(session)):
             return []
         query_vec = self.llm.embed([query], task_type="RETRIEVAL_QUERY")[0]
         res = self.collection.query(
             query_embeddings=[query_vec],  # type: ignore[arg-type]
             n_results=min(n_results or self.settings.top_k, total),
-            where=_doc_filter(doc_ids),  # type: ignore[arg-type]
+            where=build_where(doc_ids, session),  # type: ignore[arg-type]
             include=["documents", "metadatas", "distances"],
         )
         docs = (res.get("documents") or [[]])[0]
@@ -215,7 +256,11 @@ class RAGService:
         ]
 
     def collect_chunks(
-        self, doc_ids: list[str] | None, topic: str | None, max_chars: int
+        self,
+        doc_ids: list[str] | None,
+        topic: str | None,
+        max_chars: int,
+        session: str | None = None,
     ) -> list[RetrievedChunk]:
         """Selecciona el material para el modo estudio.
 
@@ -224,10 +269,12 @@ class RAGService:
           repartida uniformemente para cubrir todo el material.
         """
         if topic and topic.strip():
-            chunks = self.retrieve(topic.strip(), doc_ids, self.settings.study_topic_chunks)
+            chunks = self.retrieve(
+                topic.strip(), doc_ids, self.settings.study_topic_chunks, session
+            )
         else:
             data = self.collection.get(
-                where=_doc_filter(doc_ids),  # type: ignore[arg-type]
+                where=build_where(doc_ids, session),  # type: ignore[arg-type]
                 include=["documents", "metadatas"],
             )
             chunks = [
@@ -273,8 +320,8 @@ class RAGService:
             lines.append(f"{who}: {truncate_excerpt(turn.content.strip(), 1500)}")
         return "\n".join(lines)
 
-    def docs_overview(self, doc_ids: list[str] | None) -> str:
-        docs = self.list_documents()
+    def docs_overview(self, doc_ids: list[str] | None, session: str | None = None) -> str:
+        docs = self.list_documents(session)
         if doc_ids:
             wanted = set(doc_ids)
             docs = [d for d in docs if d.doc_id in wanted]
@@ -303,14 +350,19 @@ class RAGService:
         question: str,
         doc_ids: list[str] | None = None,
         history: list[ChatTurn] | None = None,
+        session: str | None = None,
     ) -> ChatResponse:
         history = (history or [])[-self.settings.history_turns :]
         plan = self._plan(question, history)
         logger.info("Plan: docs=%s query=%r", plan.needs_documents, plan.search_query)
 
-        chunks = self.retrieve(plan.search_query, doc_ids) if plan.needs_documents else []
+        chunks = (
+            self.retrieve(plan.search_query, doc_ids, session=session)
+            if plan.needs_documents
+            else []
+        )
 
-        parts = [f"DOCUMENTOS DISPONIBLES:\n{self.docs_overview(doc_ids)}"]
+        parts = [f"DOCUMENTOS DISPONIBLES:\n{self.docs_overview(doc_ids, session)}"]
         if history:
             parts.append(f"HISTORIAL RECIENTE:\n{self._format_history(history)}")
         parts.append(f"FRAGMENTOS:\n{build_context(chunks)}")

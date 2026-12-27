@@ -33,11 +33,20 @@ export interface Source {
   excerpt: string;
 }
 
+export interface DemoLimits {
+  max_docs: number;
+  max_pages: number;
+  max_upload_mb: number;
+  requests_per_minute: number;
+}
+
 export interface HealthResponse {
   status: string;
   chat_model: string;
   embedding_model: string;
   indexed_chunks: number;
+  demo_mode: boolean;
+  limits: DemoLimits | null;
 }
 
 export type UploadStatus =

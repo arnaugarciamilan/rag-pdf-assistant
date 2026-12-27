@@ -58,9 +58,11 @@ class StudyService:
 
     # ------------------------------------------------------------------ helpers
     def _material(
-        self, req: StudyRequest
+        self, req: StudyRequest, session: str | None
     ) -> tuple[list[RetrievedChunk], dict[int, RetrievedChunk]]:
-        chunks = self.rag.collect_chunks(req.doc_ids, req.topic, self.settings.study_max_chars)
+        chunks = self.rag.collect_chunks(
+            req.doc_ids, req.topic, self.settings.study_max_chars, session
+        )
         return chunks, {c.ref: c for c in chunks}
 
     @staticmethod
@@ -79,8 +81,8 @@ class StudyService:
         return chunk.to_source(quote)
 
     # ------------------------------------------------------------------ flashcards
-    def flashcards(self, req: StudyRequest) -> FlashcardsResponse:
-        chunks, by_ref = self._material(req)
+    def flashcards(self, req: StudyRequest, session: str | None = None) -> FlashcardsResponse:
+        chunks, by_ref = self._material(req, session)
         task = f"Genera {req.count} flashcards. {DIFFICULTY_HINTS[req.difficulty]}"
         out = self.llm.generate(
             self._prompt(req, chunks, task),
@@ -105,8 +107,8 @@ class StudyService:
         return FlashcardsResponse(cards=cards[: req.count])
 
     # ------------------------------------------------------------------ test
-    def quiz(self, req: StudyRequest) -> QuizResponse:
-        chunks, by_ref = self._material(req)
+    def quiz(self, req: StudyRequest, session: str | None = None) -> QuizResponse:
+        chunks, by_ref = self._material(req, session)
         task = (
             f"Genera {req.count} preguntas de opción múltiple. {DIFFICULTY_HINTS[req.difficulty]}"
         )
@@ -150,8 +152,8 @@ class StudyService:
         return QuizResponse(questions=questions[: req.count])
 
     # ------------------------------------------------------------------ resumen
-    def summary(self, req: StudyRequest) -> SummaryResponse:
-        chunks, by_ref = self._material(req)
+    def summary(self, req: StudyRequest, session: str | None = None) -> SummaryResponse:
+        chunks, by_ref = self._material(req, session)
         out = self.llm.generate(
             self._prompt(req, chunks, "Genera el resumen estructurado y el esquema."),
             SUMMARY_PROMPT,
@@ -193,8 +195,8 @@ class StudyService:
         )
 
     # ------------------------------------------------------------------ glosario
-    def glossary(self, req: StudyRequest) -> GlossaryResponse:
-        chunks, by_ref = self._material(req)
+    def glossary(self, req: StudyRequest, session: str | None = None) -> GlossaryResponse:
+        chunks, by_ref = self._material(req, session)
         task = f"Genera un glosario con hasta {req.count} términos."
         out = self.llm.generate(
             self._prompt(req, chunks, task),

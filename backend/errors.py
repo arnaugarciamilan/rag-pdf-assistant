@@ -35,3 +35,15 @@ class LLMServiceError(RAGError):
     """Fallo al llamar a la API de Gemini o respuesta con formato inválido."""
 
     status_code = 502
+
+
+class UsageLimitError(RAGError):
+    """Se ha superado un límite de uso de la demo pública (documentos, páginas…)."""
+
+    status_code = 403
+
+
+class RateLimitError(RAGError):
+    """Demasiadas peticiones en poco tiempo."""
+
+    status_code = 429

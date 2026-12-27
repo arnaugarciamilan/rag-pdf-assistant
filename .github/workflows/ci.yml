@@ -62,3 +62,5 @@ jobs:
         run: docker build -t docchat-backend ./backend
       - name: Build frontend
         run: docker build -t docchat-frontend ./frontend
+      - name: Build imagen de producción (Render)
+        run: docker build -t docchat .

@@ -1,0 +1,16 @@
+.git
+.github
+docs
+**/node_modules
+**/dist
+**/.env
+**/.env.local
+**/*.tsbuildinfo
+backend/.venv
+backend/venv
+backend/tests
+backend/chroma_db
+backend/storage
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
