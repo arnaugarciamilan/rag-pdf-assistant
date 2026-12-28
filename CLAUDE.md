@@ -42,7 +42,7 @@ docker build -t docchat . && docker run -p 8000:8000 --env-file backend/.env doc
 
 ## Decisiones clave (no revertir sin motivo)
 - **Embeddings: `gemini-embedding-001` a 768 dimensiones.** `text-embedding-004` se retiró el 14 de enero de 2026. Si cambian las dimensiones o el modelo, hay que borrar `chroma_db/`.
-- **Modelo: `gemini-3.8-flash`** (`CHAT_MODEL`), tanto para el chat como para el estudio.
+- **Modelo: `gemini-3.8-flash`** (`CHAT_MODEL`), tanto para el chat como para el estudio. Si da 429 o 5xx, `GeminiClient` pasa a `CHAT_FALLBACK_MODEL` (`gemini-3.5-flash-lite`) y no vuelve a probar el principal hasta pasados 5 minutos.
 - **Las citas se verifican en el servidor** (`RetrievedChunk.to_source`). El LLM solo devuelve `chunk_ref` y una cita literal; si la cita no está tal cual en el chunk, se usa el texto real del chunk. `doc_id`, `filename` y `page_number` salen siempre de los metadatos. Esto aplica al chat y al modo estudio, y hay que mantenerlo.
 - Los marcadores `[n]` se eliminan de los textos (`strip_ref_markers`).
 - **Chat**: si hay historial, `_plan()` (`SearchPlan`) reescribe la consulta y detecta la charla. El prompt permite razonar, pero los datos concretos deben salir de los fragmentos, distinguiendo «dice» de «se deduce».

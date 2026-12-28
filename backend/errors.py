@@ -37,6 +37,12 @@ class LLMServiceError(RAGError):
     status_code = 502
 
 
+class ModelUnavailableError(LLMServiceError):
+    """El modelo está sin cuota o saturado (429/5xx); otro modelo sí podría responder."""
+
+    status_code = 503
+
+
 class UsageLimitError(RAGError):
     """Se ha superado un límite de uso de la demo pública (documentos, páginas…)."""
 

@@ -184,6 +184,7 @@ Cada fuente (`source`) tiene `{doc_id, filename, page_number, excerpt}`.
 |---|---|---|
 | `GEMINI_API_KEY` | — | Obligatoria |
 | `CHAT_MODEL` | `gemini-3.8-flash` | Modelo de chat y de estudio |
+| `CHAT_FALLBACK_MODEL` | `gemini-3.5-flash-lite` | Modelo de reserva si el principal agota su cuota o está saturado (vacío = ninguno) |
 | `EMBEDDING_MODEL` / `EMBEDDING_DIMENSIONS` | `gemini-embedding-001` / `768` | Si los cambias, borra `chroma_db/` |
 | `TEMPERATURE` | `0.4` | Naturalidad del tono en el chat |
 | `THINKING_LEVEL` | `medium` | Razonamiento de Gemini 3.x; se desactiva solo si el modelo no lo admite |

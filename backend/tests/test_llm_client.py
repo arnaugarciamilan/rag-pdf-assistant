@@ -7,7 +7,7 @@ import pytest
 from google.genai import errors, types
 
 from config import Settings
-from errors import LLMServiceError
+from errors import LLMServiceError, ModelUnavailableError
 from llm_client import GeminiClient
 from schemas import SearchPlan
 
@@ -76,3 +76,70 @@ def test_other_errors_are_raised() -> None:
     models.generate_content = boom  # type: ignore[method-assign,assignment]
     with pytest.raises(LLMServiceError, match="API key not valid"):
         client.generate("x", "sys", SearchPlan, "test")
+
+
+class QuotaModels:
+    """Simula modelos sin cuota y apunta a cuál se llama cada vez."""
+
+    def __init__(self, exhausted: set[str], code: int = 429) -> None:
+        self.exhausted = exhausted
+        self.code = code
+        self.calls: list[str] = []
+
+    def generate_content(
+        self, model: str, contents: str, config: types.GenerateContentConfig
+    ) -> types.GenerateContentResponse:
+        self.calls.append(model)
+        if model in self.exhausted:
+            raise errors.APIError(self.code, {"error": {"message": "quota", "status": "X"}})
+        return response(OK)
+
+
+def quota_client(models: QuotaModels, fallback: str = "reserva") -> GeminiClient:
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        gemini_api_key="x",
+        chat_model="principal",
+        chat_fallback_model=fallback,
+    )
+    client = GeminiClient(settings)
+    client._client = type("C", (), {"models": models})()  # type: ignore[assignment]
+    return client
+
+
+@pytest.fixture
+def no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llm_client.time.sleep", lambda _: None)
+
+
+@pytest.mark.parametrize("code", [429, 503])
+def test_falls_back_and_skips_primary_for_a_while(code: int) -> None:
+    models = QuotaModels({"principal"}, code)
+    client = quota_client(models)
+    assert client.generate("x", "sys", SearchPlan, "test").search_query == "plazo"
+    client.generate("x", "sys", SearchPlan, "test")
+    assert models.calls == ["principal", "reserva", "reserva"]
+    client._primary_paused_until = 0.0  # pasada la pausa, se vuelve a probar el principal
+    client.generate("x", "sys", SearchPlan, "test")
+    assert models.calls[-2:] == ["principal", "reserva"]
+
+
+def test_primary_is_used_when_available() -> None:
+    models = QuotaModels(set())
+    quota_client(models).generate("x", "sys", SearchPlan, "test")
+    assert models.calls == ["principal"]
+
+
+@pytest.mark.usefixtures("no_sleep")
+def test_clear_message_when_both_models_are_exhausted() -> None:
+    client = quota_client(QuotaModels({"principal", "reserva"}))
+    with pytest.raises(ModelUnavailableError, match="límite de uso"):
+        client.generate("x", "sys", SearchPlan, "test")
+
+
+@pytest.mark.usefixtures("no_sleep")
+def test_without_fallback_it_retries_the_primary() -> None:
+    models = QuotaModels({"principal"})
+    with pytest.raises(ModelUnavailableError):
+        quota_client(models, fallback="").generate("x", "sys", SearchPlan, "test")
+    assert models.calls == ["principal"] * 4

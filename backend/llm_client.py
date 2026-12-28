@@ -1,5 +1,5 @@
 """Cliente de Gemini: embeddings y generación con salida estructurada, reintentos y
-gestión del nivel de razonamiento."""
+modelo de reserva y gestión del nivel de razonamiento."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from google.genai import types
 from pydantic import BaseModel, ValidationError
 
 from config import Settings
-from errors import ConfigurationError, LLMServiceError, RAGError
+from errors import ConfigurationError, LLMServiceError, ModelUnavailableError, RAGError
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,8 @@ T = TypeVar("T")
 M = TypeVar("M", bound=BaseModel)
 
 EMBED_BATCH_SIZE = 100  # Límite de textos por llamada de embed_content
+# Tras un fallo del modelo principal se va directo al de reserva durante este tiempo.
+PRIMARY_PAUSE_SECONDS = 300
 
 
 class LLMClient(Protocol):
@@ -45,8 +47,10 @@ class GeminiClient:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._client: genai.Client | None = None
-        self._thinking_supported = True
-        self._temperature_supported = True
+        # Modelos que rechazan cada parámetro (se recuerda por separado para cada uno).
+        self._no_thinking: set[str] = set()
+        self._no_temperature: set[str] = set()
+        self._primary_paused_until = 0.0
 
     @property
     def client(self) -> genai.Client:
@@ -71,6 +75,14 @@ class GeminiClient:
                 retryable = code == 429 or (isinstance(code, int) and code >= 500)
                 if not retryable or attempt == attempts:
                     logger.warning("Error de Gemini en %s: %s", what, exc)
+                    if code == 429:
+                        raise ModelUnavailableError(
+                            "Se ha agotado el límite de uso de Gemini. Inténtalo más tarde."
+                        ) from exc
+                    if retryable:
+                        raise ModelUnavailableError(
+                            "Gemini está saturado ahora mismo. Inténtalo en unos minutos."
+                        ) from exc
                     raise LLMServiceError(f"Error de Gemini ({what}): {exc}") from exc
                 logger.warning("Gemini %s en %s; reintento %d en %.0fs", code, what, attempt, delay)
                 time.sleep(delay)
@@ -112,17 +124,47 @@ class GeminiClient:
         temperature: float | None = None,
         thinking: bool = True,
     ) -> M:
-        """Genera una respuesta validada contra `schema`. Si el modelo no admite el nivel
-        de razonamiento configurado, lo desactiva (y lo recuerda) y reintenta."""
+        """Genera una respuesta validada contra `schema`. Si el modelo principal está sin
+        cuota o saturado, usa el de reserva (cada modelo tiene su propia cuota)."""
+        primary = self.settings.chat_model
+        fallback = self.settings.chat_fallback_model.strip()
+        if not fallback or fallback == primary:
+            return self._generate_with(
+                primary, contents, system, schema, what, temperature, thinking
+            )
+        if time.monotonic() >= self._primary_paused_until:
+            try:
+                # Un solo intento: hay otro modelo esperando.
+                return self._generate_with(
+                    primary, contents, system, schema, what, temperature, thinking, attempts=1
+                )
+            except ModelUnavailableError:
+                self._primary_paused_until = time.monotonic() + PRIMARY_PAUSE_SECONDS
+                logger.warning("%s no está disponible; se usa %s", primary, fallback)
+        return self._generate_with(fallback, contents, system, schema, what, temperature, thinking)
+
+    def _generate_with(
+        self,
+        model: str,
+        contents: str,
+        system: str,
+        schema: type[M],
+        what: str,
+        temperature: float | None,
+        thinking: bool,
+        attempts: int = 4,
+    ) -> M:
+        """Llama a `model`. Si no admite el nivel de razonamiento o la temperatura, los deja
+        de enviar (y lo recuerda) y reintenta."""
         level = self.settings.thinking_level.strip().lower()
-        use_thinking = thinking and bool(level) and self._thinking_supported
+        use_thinking = thinking and bool(level) and model not in self._no_thinking
         temp = self.settings.temperature if temperature is None else temperature
 
         def call(with_thinking: bool) -> types.GenerateContentResponse:
             config = types.GenerateContentConfig(
                 system_instruction=system,
                 # Los modelos Gemini 3.x más recientes ignoran o rechazan `temperature`.
-                temperature=temp if self._temperature_supported else None,
+                temperature=None if model in self._no_temperature else temp,
                 response_mime_type="application/json",
                 response_schema=schema,
                 thinking_config=(
@@ -130,22 +172,22 @@ class GeminiClient:
                 ),
             )
             return self.client.models.generate_content(
-                model=self.settings.chat_model, contents=contents, config=config
+                model=model, contents=contents, config=config
             )
 
         response: types.GenerateContentResponse | None = None
         for _ in range(3):  # como mucho: original, sin temperatura, sin razonamiento
             try:
-                response = self._with_retry(lambda t=use_thinking: call(t), what)
+                response = self._with_retry(lambda t=use_thinking: call(t), what, attempts)
                 break
             except LLMServiceError as exc:
                 message = str(exc).lower()
-                if "temperature" in message and self._temperature_supported:
+                if "temperature" in message and model not in self._no_temperature:
                     logger.warning("El modelo no admite `temperature`; se deja de enviar.")
-                    self._temperature_supported = False
+                    self._no_temperature.add(model)
                 elif use_thinking and "thinking" in message:
                     logger.warning("El modelo no admite thinking_level=%s; se desactiva.", level)
-                    self._thinking_supported = False
+                    self._no_thinking.add(model)
                     use_thinking = False
                 else:
                     raise
